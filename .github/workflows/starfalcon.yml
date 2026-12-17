@@ -1,0 +1,194 @@
+name: StarFalcon Intel macOS
+on:
+  push:
+    branches: [starfalcon-mac-1.5.5]
+    paths: ['.github/workflows/starfalcon.yml']
+permissions:
+  contents: read
+concurrency:
+  group: starfalcon-intel
+  cancel-in-progress: true
+env:
+  FLUTTER_VERSION: '3.24.5'
+  MAC_RUST_VERSION: '1.81'
+  VCPKG_COMMIT_ID: '9e593bb18ea69cc5095e012465dcd675a822ed0d'
+  VCPKG_BINARY_SOURCES: clear
+jobs:
+  generate-bridge:
+    if: github.event.repository.private == false
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: false
+  build-for-macOS:
+    name: ${{ matrix.job.target }}
+    runs-on: ${{ matrix.job.os }}
+    needs: [generate-bridge]
+    strategy:
+      fail-fast: false
+      matrix:
+        job:
+          - {
+              target: x86_64-apple-darwin,
+              os: macos-26-intel, #macos-latest or macos-14 use M1 now, https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners/about-github-hosted-runners#:~:text=14%20GB-,macos%2Dlatest%20or%20macos%2D14,-The%20macos%2Dlatestlabel
+              extra-build-args: "",
+              extra-cargo-features: "",
+              arch: x86_64,
+              vcpkg-triplet: x64-osx,
+            }
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Apply StarFalcon branding to RustDesk 1.5.5
+        shell: python
+        run: |
+          """Build-time branding for StarFalcon, an unofficial RustDesk 1.5.5 desktop client."""
+          from pathlib import Path
+
+          def replace(file, old, new):
+              path = Path(file)
+              text = path.read_text()
+              if old not in text:
+                  raise ValueError(f"Expected {old!r} in {file}")
+              path.write_text(text.replace(old, new))
+
+          mac = Path("flutter/macos")
+          runner = mac / "Runner"
+          project = mac / "Runner.xcodeproj"
+          settings = runner / "Configs/AppInfo.xcconfig"
+          bundle = "io.github.wangty163.starfalcon"
+          replace(settings, "PRODUCT_NAME = RustDesk", "PRODUCT_NAME = StarFalcon")
+          replace(settings, "com.carriez.flutterHbb", bundle)
+          replace(project / "project.pbxproj", "com.carriez.rustdesk", bundle)
+          replace(runner / "Info.plist", "com.carriez.rustdesk", bundle)
+          replace(runner / "Info.plist", "<string>rustdesk</string>", "<string>starfalcon</string>")
+          replace(runner / "Info.plist", "<key>CFBundleName</key>", """<key>CFBundleDisplayName</key>
+              <string>星隼 StarFalcon</string>
+              <key>CFBundleName</key>""")
+          for file in (project / "project.pbxproj", project / "xcshareddata/xcschemes/Runner.xcscheme"):
+              replace(file, "RustDesk.app", "StarFalcon.app")
+          replace(runner / "Base.lproj/MainMenu.xib", 'customModule="RustDesk"', 'customModule="StarFalcon"')
+          replace("build.py", "Products/Release/RustDesk.app", "Products/Release/StarFalcon.app")
+          # Apply the same settings to the GUI and helper without forking the shared submodule.
+          for key, old, new in (("APP_NAME", "RustDesk", "StarFalcon"), ("ORG", "com.carriez", "io.github.wangty163")):
+              prefix = f'pub static ref {key}: RwLock<String> = RwLock::new('
+              replace("libs/hbb_common/src/config.rs", prefix + f'"{old}"', prefix + f'"{new}"')
+          replace("src/platform/macos.rs", "com.carriez.", "io.github.wangty163.")
+          for file in Path("src/platform/privileges_scripts").iterdir():
+              if file.suffix in (".scpt", ".plist") and "com.carriez." in file.read_text():
+                  replace(file, "com.carriez.", "io.github.wangty163.")
+          replace("flutter/lib/desktop/pages/desktop_setting_page.dart",
+                  "title: translate('About RustDesk')", "title: '星隼 StarFalcon · Based on RustDesk 1.5.5 (AGPL-3.0)'")
+      - name: Install build runtime
+        run: |
+          brew install llvm create-dmg
+          # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
+          if command -v pkg-config &>/dev/null; then
+              echo "pkg-config is already installed"
+          else
+              brew install pkg-config
+          fi
+
+      - name: Install NASM
+        run: |
+          # Install NASM 2.16.x from official release.
+          # Do NOT use `brew install nasm` which installs NASM 3.x.
+          # NASM 3.x is a complete rewrite with incompatible CLI options and removed features.
+          # aom and other multimedia libraries require NASM 2.x for x86/x86_64 assembly.
+          wget https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
+          echo "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75  nasm-2.16.03-macosx.zip" | shasum -a 256 -c -
+          unzip nasm-2.16.03-macosx.zip
+          sudo cp nasm-2.16.03/nasm /usr/local/bin/nasm
+          nasm --version
+
+      - name: Install flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ matrix.job.arch == 'aarch64' && env.FLUTTER_MACOS_ARM_VERSION || env.FLUTTER_VERSION }}
+
+      - name: Patch flutter
+        # Flutter 3.44 (arm64) already has this dropdown fix.
+        if: ${{ matrix.job.arch == 'x86_64' }}
+        run: |
+          cd $(dirname $(dirname $(which flutter)))
+          if [[ "3.24.5" == ${{env.FLUTTER_VERSION}} ]]; then
+            git apply ${{ github.workspace }}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff
+          fi
+
+      - name: Workaround for flutter issue
+        shell: bash
+        run: |
+          cd "$(dirname "$(which flutter)")"
+          # https://github.com/flutter/flutter/issues/133533
+          sed -i -e 's/_setFramesEnabledState(false);/\/\/_setFramesEnabledState(false);/g' ../packages/flutter/lib/src/scheduler/binding.dart
+          grep -n '_setFramesEnabledState(false);' ../packages/flutter/lib/src/scheduler/binding.dart
+
+      - name: Get Flutter packages (lockfile enforced)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.MAC_RUST_VERSION }}
+          targets: ${{ matrix.job.target }}
+          components: "rustfmt"
+
+      - name: Restore bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          # arm64's *.freezed.dart must match the freezed it resolves under Flutter 3.44.
+          name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
+          path: ./
+
+      - name: Setup vcpkg with Github Actions binary cache
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+
+      - name: Install vcpkg dependencies
+        env:
+          VCPKG_BINARY_SOURCES: clear
+        run: |
+          if ! $VCPKG_ROOT/vcpkg \
+            install \
+            --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
+              echo "$_1:"
+              echo "======"
+              cat "$_1"
+              echo "======"
+              echo ""
+            done
+            exit 1
+          fi
+          head -n 100 "${VCPKG_ROOT}/buildtrees/ffmpeg/build-${{ matrix.job.vcpkg-triplet }}-rel-out.log" || true
+
+
+      - name: Build StarFalcon for Intel
+        run: ./build.py --flutter --hwcodec --unix-file-copy-paste
+      - name: Check bundle and package local test build
+        run: |
+          set -eu
+          app=flutter/build/macos/Build/Products/Release/StarFalcon.app
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = io.github.wangty163.starfalcon
+          test "$(plutil -extract CFBundleExecutable raw "$plist")" = StarFalcon
+          lipo -verify_arch x86_64 "$app/Contents/MacOS/StarFalcon"
+          codesign --force --sign - "$app/Contents/MacOS/service"
+          codesign --force --sign - --entitlements flutter/macos/Runner/Release.entitlements "$app"
+          codesign --verify --deep --strict "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep '^CDHash='
+          ditto -c -k --keepParent "$app" StarFalcon.zip
+          shasum -a 256 StarFalcon.zip > StarFalcon.zip.sha256
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: StarFalcon-1.5.5-Intel
+          path: StarFalcon.zip*
+          if-no-files-found: error
+          retention-days: 3
