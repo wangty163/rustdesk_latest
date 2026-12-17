@@ -169,6 +169,8 @@ jobs:
 
       - name: Build StarFalcon for Intel
         run: ./build.py --flutter --hwcodec --unix-file-copy-paste
+      - name: Preserve original build for diagnostics
+        run: ditto -c -k --keepParent flutter/build/macos/Build/Products/Release/StarFalcon.app Unverified.zip
       - name: Check bundle and package local test build
         run: |
           set -eu
@@ -176,7 +178,7 @@ jobs:
           plist="$app/Contents/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = io.github.wangty163.starfalcon
           test "$(plutil -extract CFBundleExecutable raw "$plist")" = StarFalcon
-          lipo -verify_arch x86_64 "$app/Contents/MacOS/StarFalcon"
+          lipo "$app/Contents/MacOS/StarFalcon" -verify_arch x86_64
           codesign --force --sign - "$app/Contents/MacOS/service"
           codesign --force --sign - --entitlements flutter/macos/Runner/Release.entitlements "$app"
           codesign --verify --deep --strict "$app"
@@ -189,3 +191,10 @@ jobs:
           path: StarFalcon.zip*
           if-no-files-found: error
           retention-days: 3
+      - name: Save unverified build only for failure analysis
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Unverified-diagnostic-only
+          path: Unverified.zip
+          retention-days: 1
