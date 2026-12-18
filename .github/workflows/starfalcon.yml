@@ -80,8 +80,14 @@ jobs:
           for file in Path("src/platform/privileges_scripts").iterdir():
               if file.suffix in (".scpt", ".plist") and "com.carriez." in file.read_text():
                   replace(file, "com.carriez.", "io.github.wangty163.")
-          replace("flutter/lib/desktop/pages/desktop_setting_page.dart",
-                  "title: translate('About RustDesk')", "title: '星隼 StarFalcon · Based on RustDesk 1.5.5 (AGPL-3.0)'")
+          settings_page = 'flutter/lib/desktop/pages/desktop_setting_page.dart'
+          replace(settings_page, "title: translate('About RustDesk')", "title: '星隼 StarFalcon'")
+          replace(settings_page, "launchUrlString('https://rustdesk.com');", """final notice = File(Platform.resolvedExecutable)
+                                  .parent.parent.uri.resolve('Resources/OpenSource.txt');
+                              launchUrl(notice);""")
+          replace(settings_page, "translate('Website'),", "'开源说明与许可 · AGPL-3.0',")
+          replace('flutter/lib/desktop/widgets/tabbar_widget.dart', '"RustDesk",', '"StarFalcon",')
+          replace('src/lang/en.rs', 'Please upgrade RustDesk Server Pro to version', 'Please upgrade the Pro server to version')
           home = 'flutter/lib/desktop/pages/desktop_home_page.dart'
           replace(home, """      if (bind.isCustomClient())
                   Align(
@@ -199,6 +205,21 @@ jobs:
 
       - name: Build StarFalcon for Intel
         run: ./build.py --flutter --hwcodec --unix-file-copy-paste
+      - name: Include source attribution and license in the application
+        run: |
+          notice=flutter/build/macos/Build/Products/Release/StarFalcon.app/Contents/Resources/OpenSource.txt
+          cat > "$notice" <<'NOTICE'
+          星隼 StarFalcon — 远程桌面 / Remote desktop
+          This is an independent modified build of RustDesk 1.5.5.
+          Copyright © 2026 Purslane Tech Pte. Ltd. and RustDesk contributors.
+          Upstream: https://github.com/rustdesk/rustdesk/tree/1.5.5
+          Modified source and build script: https://github.com/${{ github.repository }}/tree/${{ github.sha }}
+          Changes: macOS branding, separate settings and service names, and desktop UI.
+          Distributed under AGPL-3.0, without warranty.
+
+          NOTICE
+          cat LICENCE >> "$notice"
+          grep -q 'GNU AFFERO GENERAL PUBLIC LICENSE' "$notice"
       - name: Preserve original build for diagnostics
         run: ditto -c -k --keepParent flutter/build/macos/Build/Products/Release/StarFalcon.app Unverified.zip
       - name: Check bundle and package local test build
