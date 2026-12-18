@@ -82,6 +82,36 @@ jobs:
                   replace(file, "com.carriez.", "io.github.wangty163.")
           replace("flutter/lib/desktop/pages/desktop_setting_page.dart",
                   "title: translate('About RustDesk')", "title: '星隼 StarFalcon · Based on RustDesk 1.5.5 (AGPL-3.0)'")
+          home = 'flutter/lib/desktop/pages/desktop_home_page.dart'
+          replace(home, """      if (bind.isCustomClient())
+                  Align(
+                    alignment: Alignment.center,
+                    child: loadPowered(context),
+                  ),
+                Align(
+                  alignment: Alignment.center,
+                  child: loadLogo(),
+                ),""", """      Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      children: [
+                        Text('星隼 · 远程桌面',
+                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600)),
+                        TextButton(
+                          onPressed: () => launchUrl(Uri.parse(
+                              'https://github.com/wangty163/rustdesk_latest/tree/starfalcon-mac-1.5.5')),
+                          style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 28),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                          child: const Text('StarFalcon · 开源信息'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),""")
       - name: Install build runtime
         run: |
           clang_lib="$(dirname "$(xcrun --find clang)")/../lib"
