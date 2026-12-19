@@ -50,4 +50,4 @@ jobs:
 
           [ARM64 源码和构建脚本](https://github.com/wangty163/rustdesk_latest/blob/2ba73ccd7361c51b49251954c5b1098d199eee39/.github/workflows/starfalcon-arm.yml) · [Intel 源码和构建脚本](https://github.com/wangty163/rustdesk_latest/blob/2e2997520e37923fa469815a485e9c5572dd614a/.github/workflows/starfalcon.yml)
           NOTES
-          gh release create starfalcon-v1.5.5 --target 2ba73ccd7361c51b49251954c5b1098d199eee39 --title '星隼 StarFalcon 1.5.5 for macOS' --notes-file notes.md StarFalcon-1.5.5-arm64.zip StarFalcon-1.5.5-Intel.zip SHA256SUMS.txt
+          gh release create starfalcon-v1.5.5 --target "$GITHUB_SHA" --title '星隼 StarFalcon 1.5.5 for macOS' --notes-file notes.md StarFalcon-1.5.5-arm64.zip StarFalcon-1.5.5-Intel.zip SHA256SUMS.txt
