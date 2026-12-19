@@ -1,0 +1,53 @@
+name: Publish StarFalcon 1.5.5 for macOS
+on:
+  push:
+    branches: [starfalcon-mac-1.5.5]
+    paths: ['.github/workflows/publish-starfalcon-155.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: publish-starfalcon-155
+jobs:
+  publish:
+    if: github.repository == 'wangty163/rustdesk_latest' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify original Actions archives and release ZIPs
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch_package() {
+            local arch="$1" id="$2" digest="$3"
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$arch.zip"
+            echo "$digest  $arch.zip" | sha256sum -c -
+            unzip -p "$arch.zip" StarFalcon.zip > "StarFalcon-1.5.5-$arch.zip"
+          }
+          fetch_package arm64 17281808921 b12adddd11d499caa7c470eb5bb3ff5a856cd34d00971c7c80fa70c07e87adb8
+          fetch_package Intel 17237322458 2d87d2d7acb7055fbe54d0b0325db0bb0111d68441173653b9b00d5d1fa13943
+          cat > SHA256SUMS.txt <<'HASHES'
+          6356be89f5cb20ea3bc297159354bfe2d588e7c67e4477ef2ef257c171913116  StarFalcon-1.5.5-arm64.zip
+          00ab9a402edaaafc3875782384113f70f73107abbcd731d1ce479f74f184c254  StarFalcon-1.5.5-Intel.zip
+          HASHES
+          sha256sum -c SHA256SUMS.txt
+      - name: Publish verified packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          星隼 StarFalcon 是基于 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/1.5.5) 的独立远程桌面客户端，修改了 macOS 应用名称、界面、配置目录和服务名称。
+
+          - Apple Silicon（M 系列，macOS 12.3 及以上）请选择 **StarFalcon-1.5.5-arm64.zip**。
+          - Intel Mac 请选择 **StarFalcon-1.5.5-Intel.zip**。
+          - SHA256SUMS.txt 提供两个 ZIP 的 SHA-256 校验值。
+
+          两个版本均使用临时签名，未经 Apple 公证。macOS 可能阻止打开。安装包不包含个人服务器配置或设备凭据。
+
+          采用 GNU AGPL-3.0 许可。应用内附版权和许可说明。下列构建脚本包含对上游源代码的修改。
+
+          [ARM64 源码和构建脚本](https://github.com/wangty163/rustdesk_latest/blob/2ba73ccd7361c51b49251954c5b1098d199eee39/.github/workflows/starfalcon-arm.yml) · [Intel 源码和构建脚本](https://github.com/wangty163/rustdesk_latest/blob/2e2997520e37923fa469815a485e9c5572dd614a/.github/workflows/starfalcon.yml)
+          NOTES
+          gh release create starfalcon-v1.5.5 --target 2ba73ccd7361c51b49251954c5b1098d199eee39 --title '星隼 StarFalcon 1.5.5 for macOS' --notes-file notes.md StarFalcon-1.5.5-arm64.zip StarFalcon-1.5.5-Intel.zip SHA256SUMS.txt
