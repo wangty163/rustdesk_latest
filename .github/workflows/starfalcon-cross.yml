@@ -196,6 +196,20 @@ jobs:
         env:
           VCPKG_BINARY_SOURCES: clear
         run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = Path('vcpkg.json')
+          data = json.loads(manifest.read_text())
+          data['dependencies'] = [d for d in data['dependencies'] if not d.get('host') and d['name'] != 'ffmpeg']
+          data['dependencies'].append({'name': 'ffmpeg', 'host': False})
+          manifest.write_text(json.dumps(data, indent=2))
+          port = Path('res/vcpkg/ffmpeg/portfile.cmake')
+          marker = 'elseif(VCPKG_TARGET_IS_OSX)'
+          text = port.read_text()
+          assert text.count(marker) == 1
+          port.write_text(text.replace(marker, marker + '\n    string(APPEND OPTIONS " --enable-cross-compile --target-os=darwin ")'))
+          PY
           if ! $VCPKG_ROOT/vcpkg \
             install --triplet arm64-osx --host-triplet x64-osx \
             --x-install-root="$VCPKG_ROOT/installed"; then
